@@ -117,21 +117,29 @@ jobs:
       - name: Self-test (logic and integration checks)
         run: |
           mkdir -p logs
-          timeout 300 godot --headless --path . --fixed-fps 60 res://scenes/selftest.tscn > logs/selftest.log 2>&1
+          set +e
+          timeout --kill-after=15 420 godot --headless --path . --fixed-fps 60 res://scenes/selftest.tscn > logs/selftest.log 2>&1
+          RC=$?
+          set -e
           {
             echo "### Self-test"
-            grep -E "SELFTEST (PASSED|FAILED)" logs/selftest.log || echo "no result line (the test did not finish)"
+            echo "Exit code: \`${RC}\` (124 = timed out)"
+            grep -E "SELFTEST (PASSED|FAILED)" logs/selftest.log || echo "no result line (the test did not finish or did not call get_tree().quit())"
             echo '```'
             grep -E "^FAIL|SCRIPT ERROR|Parse Error|^   - " logs/selftest.log | head -80 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RC" -eq 124 ]; then
+            echo "Self-test timed out after 420s. Check logs/selftest.log to see if selftest.tscn forgot get_tree().quit() or hung." >&2
+            exit 1
+          fi
           grep -q "SELFTEST PASSED" logs/selftest.log
 
       - name: Smoke test (run the game headless)
         run: |
           mkdir -p logs
-          timeout 240 godot --headless --path . --fixed-fps 60 --quit-after 900 res://scenes/test_arena.tscn > logs/smoke_arena.log 2>&1
-          timeout 600 godot --headless --path . --fixed-fps 60 --quit-after 3000 res://scenes/world.tscn > logs/smoke_world.log 2>&1
+          timeout --kill-after=15 240 godot --headless --path . --fixed-fps 60 --quit-after 900 res://scenes/test_arena.tscn > logs/smoke_arena.log 2>&1
+          timeout --kill-after=15 600 godot --headless --path . --fixed-fps 60 --quit-after 3000 res://scenes/world.tscn > logs/smoke_world.log 2>&1
           {
             echo "### Smoke test"
             echo "bot shots logged in the practice arena: $(grep -c BOTDBG logs/smoke_arena.log || true)"
